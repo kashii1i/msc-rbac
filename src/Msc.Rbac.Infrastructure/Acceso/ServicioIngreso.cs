@@ -11,7 +11,7 @@ public enum ResultadoIngreso
 }
 
 /// <summary>Revisa usuario y contraseña, y aplica el bloqueo por intentos.</summary>
-public sealed class ServicioIngreso(RepositorioCuentas cuentas)
+public sealed class ServicioIngreso(IRepositorioCuentas cuentas)
 {
     private readonly PasswordHasher<CuentaAcceso> hasher = new();
 

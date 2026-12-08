@@ -13,8 +13,15 @@ public sealed record CuentaAcceso(  //Guarda solo los datos quie el login necesi
     DateTime? BloqueadaHasta
 );
 
+public interface IRepositorioCuentas
+{
+    Task<CuentaAcceso?> BuscarPorUsuarioAsync(string usuario, CancellationToken ct);
+    Task RegistrarFalloAsync(int idCuenta, CancellationToken ct);
+    Task ReiniciarIntentosAsync(int idCuenta, CancellationToken ct);
+}
+
 ///<sumary> Lee y actualiza cuentas en rbac.cuenta</sumary>
-public sealed class RepositorioCuentas(FabricaConexiones conexiones) //es la clave que va a hablar con la base de datos. . Reciba <fabricaConexiones> para abrir conexiones
+public sealed class RepositorioCuentas(FabricaConexiones conexiones) : IRepositorioCuentas  
 {
     public async Task<CuentaAcceso?> BuscarPorUsuarioAsync(string usuario, CancellationToken ct) //busca la cuenta en la base de datos y devuelve un <CuentaAcceso> o null si no existe
     {

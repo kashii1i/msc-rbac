@@ -13,12 +13,12 @@ var cadenaSql = builder.Configuration.GetConnectionString("Sql")
     ?? throw new InvalidOperationException("Falta ConnectionStrings:Sql (ver docs/DESARROLLO.md).");
 var cadenaRedis = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
 
-builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>                         // ← agregar
-    ConnectionMultiplexer.Connect($"{cadenaRedis},abortConnect=false"));           // ← agregar
-builder.Services.AddSingleton(new FabricaConexiones(                               // ← agregar
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>                        
+    ConnectionMultiplexer.Connect($"{cadenaRedis},abortConnect=false"));           
+builder.Services.AddSingleton(new FabricaConexiones(                              
     new SqlConnectionStringBuilder(cadenaSql) { InitialCatalog = "SecurityNetDemo" }.ConnectionString));
 
-builder.Services.AddSingleton<RepositorioCuentas>();
+builder.Services.AddSingleton<IRepositorioCuentas, RepositorioCuentas>();
 builder.Services.AddSingleton<ServicioIngreso>();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
