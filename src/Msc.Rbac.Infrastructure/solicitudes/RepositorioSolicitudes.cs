@@ -25,7 +25,8 @@ public enum ResultadoResolucion
 {
     Correcta,
     YaNoEstaPendiente,   // ERR-05
-    MismaPersona         // ERR-04
+    MismaPersona,        // ERR-04
+    PerfilInactivo       // ERR-06
 }
 
 /// <summary>Crea, lista y resuelve solicitudes de acceso en rbac.solicitud_acceso.</summary>
@@ -121,6 +122,87 @@ public sealed class RepositorioSolicitudes(FabricaConexiones conexiones)
         {
             var filas = await cmd.ExecuteNonQueryAsync(ct);
             return filas == 0 ? ResultadoResolucion.YaNoEstaPendiente : ResultadoResolucion.Correcta;
+        }
+        catch (SqlException ex) when (ex.Number == 547) // viola ck_solicitud_separacion (RI-03)
+        {
+            return ResultadoResolucion.MismaPersona;
+        }
+    }
+
+    // Aprueba la solicitud: crea la cuenta, asigna el perfil y registra el evento, todo o nada.
+    public async Task<ResultadoResolucion> AprobarAsync(
+        int idSolicitud, int idPerfil, int idAdmin, string usuarioAdmin, CancellationToken ct)
+    {
+        const string sql = """
+            SET NOCOUNT ON;
+            SET XACT_ABORT ON;
+            BEGIN TRAN;
+
+            -- 1. El perfil tiene que existir y estar activo (ERR-06)
+            DECLARE @version int = (SELECT version_actual FROM rbac.perfil WHERE id_perfil = @perfil AND activo = 1);
+            IF @version IS NULL BEGIN ROLLBACK; SELECT 'PERFIL'; RETURN; END
+
+            -- 2. La solicitud tiene que seguir pendiente (ERR-05)
+            DECLARE @colab TABLE (id int);
+            UPDATE rbac.solicitud_acceso
+            SET estado = 'APROBADA', resuelta_en = SYSUTCDATETIME(), resuelta_por = @admin, id_perfil_inicial = @perfil
+            OUTPUT inserted.id_colaborador INTO @colab
+            WHERE id_solicitud = @id AND estado = 'PENDIENTE';
+            DECLARE @idColab int = (SELECT id FROM @colab);
+            IF @idColab IS NULL BEGIN ROLLBACK; SELECT 'CAMBIO'; RETURN; END
+
+            -- 3. La cuenta, sin contraseña hasta que la active (T-12)
+            INSERT rbac.cuenta (id_colaborador, nombre_usuario, rol, estado)
+            SELECT id_colaborador, dc_usuario, 'COLABORADOR', 'PENDIENTE_ACTIVACION'
+            FROM rbac.colaborador WHERE id_colaborador = @idColab;
+
+            -- 4. El evento en la bitácora (RI-07)
+            INSERT rbac.evento_auditoria (id_operacion, tipo_evento, id_operador, id_colaborador, justificacion, detalle)
+            VALUES (NEWID(), 'ACCESO_APROBADO', @operador, @idColab, N'Solicitud de acceso aprobada',
+                    CONCAT(N'{"idSolicitud":', @id, N',"idPerfil":', @perfil, N',"version":', @version, N'}'));
+            DECLARE @idEvento bigint = SCOPE_IDENTITY();
+
+            -- 5. La asignación del perfil, ligada al evento (si ya lo tiene vigente, se mantiene)
+            IF NOT EXISTS (SELECT 1 FROM rbac.asignacion_perfil
+                           WHERE id_colaborador = @idColab AND id_perfil = @perfil AND fecha_fin IS NULL)
+                INSERT rbac.asignacion_perfil (id_colaborador, id_perfil, version, id_evento_origen)
+                VALUES (@idColab, @perfil, @version, @idEvento);
+
+            -- 6. Los permisos efectivos que da ese perfil
+            INSERT rbac.permiso_efectivo (dc_usuario, dc_sistema, dc_perfil, origen)
+            SELECT c.dc_usuario, pvp.dc_sistema, pvp.dc_perfil, 'PERFIL'
+            FROM rbac.colaborador c
+            JOIN rbac.perfil_version_permiso pvp ON pvp.id_perfil = @perfil AND pvp.version = @version
+            WHERE c.id_colaborador = @idColab
+              AND NOT EXISTS (SELECT 1 FROM rbac.permiso_efectivo pe
+                              WHERE pe.dc_usuario = c.dc_usuario AND pe.dc_sistema = pvp.dc_sistema
+                                AND pe.dc_perfil = pvp.dc_perfil);
+
+            -- 7. Aviso para replicar el cambio al sistema legado
+            INSERT rbac.cambio_pendiente (dc_usuario)
+            SELECT dc_usuario FROM rbac.colaborador WHERE id_colaborador = @idColab;
+
+            COMMIT;
+            SELECT 'OK';
+            """;
+
+        await using var cn = conexiones.Crear();
+        await cn.OpenAsync(ct);
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.Parameters.AddWithValue("@id", idSolicitud);
+        cmd.Parameters.AddWithValue("@perfil", idPerfil);
+        cmd.Parameters.AddWithValue("@admin", idAdmin);
+        cmd.Parameters.AddWithValue("@operador", usuarioAdmin);
+
+        try
+        {
+            var resultado = (string?)await cmd.ExecuteScalarAsync(ct);
+            return resultado switch
+            {
+                "PERFIL" => ResultadoResolucion.PerfilInactivo,
+                "CAMBIO" => ResultadoResolucion.YaNoEstaPendiente,
+                _ => ResultadoResolucion.Correcta
+            };
         }
         catch (SqlException ex) when (ex.Number == 547) // viola ck_solicitud_separacion (RI-03)
         {
