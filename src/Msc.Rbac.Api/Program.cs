@@ -5,7 +5,8 @@ using Msc.Rbac.Infrastructure.Datos;
 using StackExchange.Redis;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Msc.Rbac.Infrastructure.Acceso; 
-using Msc.Rbac.Infrastructure.Solicitudes;
+using Msc.Rbac.Infrastructure.Perfiles;
+using Msc.Rbac.Infrastructure.Solicitudes; 
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -29,6 +30,7 @@ builder.Services.AddDataProtection()
 builder.Services.AddSingleton<IRepositorioCuentas, RepositorioCuentas>();
 builder.Services.AddSingleton<ServicioIngreso>();
 builder.Services.AddSingleton<RepositorioSolicitudes>();
+builder.Services.AddSingleton<RepositorioPerfiles>();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>
