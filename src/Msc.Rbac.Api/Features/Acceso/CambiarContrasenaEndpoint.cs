@@ -52,7 +52,15 @@ public sealed class CambiarContrasenaEndpoint(IRepositorioCuentas cuentas, IRevo
 
         // 3. Guardar solo el hash, cerrar las demás sesiones y renovar la de este navegador
         await cuentas.CambiarContrasenaAsync(cuenta.IdCuenta, Hasher.HashPassword(cuenta, nueva), usuario, ct);
-        await sesiones.CerrarSesionesAsync(usuario, ct);
+                try
+        {
+            await sesiones.CerrarSesionesAsync(usuario, ct);
+        }
+        catch (Exception ex)
+        {
+            // La contraseña ya quedó cambiada. Si Redis no responde, las sesiones se validan contra SQL Server.
+            Logger.LogWarning(ex, "No se pudieron cerrar las demás sesiones de {Usuario} en Redis.", usuario);
+        }
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, User,
             new AuthenticationProperties { IssuedUtc = DateTimeOffset.UtcNow.AddSeconds(1) });           
 
