@@ -3,6 +3,7 @@ using FastEndpoints;
 using Msc.Rbac.Infrastructure.Enlaces;
 using Msc.Rbac.Infrastructure.Solicitudes;
 using ErrorResponse = Msc.Rbac.Api.Features.Acceso.ErrorResponse;
+using Msc.Rbac.Infrastructure.Aplicaciones;
 
 namespace Msc.Rbac.Api.Features.Solicitudes;
 
@@ -10,7 +11,8 @@ public sealed record AprobarSolicitudRequest(int IdPerfil);
 
 /// <summary>POST /api/solicitudes-acceso/{id}/aprobar: el Admin TI aprueba y elige el perfil inicial (HU16).</summary>
 public sealed class AprobarSolicitudEndpoint(
-    RepositorioSolicitudes repositorio, ServicioEnlaces enlaces, ILogger<AprobarSolicitudEndpoint> log)
+    RepositorioSolicitudes repositorio, ServicioEnlaces enlaces, ColaCambiosPermisos cola,
+    ILogger<AprobarSolicitudEndpoint> log)
     : Endpoint<AprobarSolicitudRequest>
 {
     public override void Configure()
@@ -45,6 +47,7 @@ public sealed class AprobarSolicitudEndpoint(
                 return;
         }
 
+        await cola.ProcesarSinFallarAsync(ct);
         // La aprobación ya quedó guardada. Si el correo falla, igual se responde 204 y queda el error en el
         // registro de la API (CP-51); la persona puede pedir otro enlace con "Mi enlace venció: pedir otro".
         try

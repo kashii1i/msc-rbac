@@ -19,6 +19,8 @@ using Msc.Rbac.Infrastructure.Correo;
 using Msc.Rbac.Infrastructure.Enlaces;
 using Msc.Rbac.Infrastructure.Colaboradores;
 using Msc.Rbac.Infrastructure.Excepciones;
+using Msc.Rbac.Infrastructure.Aplicaciones;
+using Msc.Rbac.Api.Features.Aplicaciones;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -45,6 +47,11 @@ builder.Services.AddSingleton<RepositorioSolicitudes>();
 builder.Services.AddSingleton<RepositorioPerfiles>();
 builder.Services.AddSingleton<RepositorioColaboradores>();
 builder.Services.AddSingleton<RepositorioExcepciones>();
+builder.Services.AddSingleton(new OpcionesPermisos(builder.Configuration.GetValue("Permisos:UsarCache", true)));
+builder.Services.AddSingleton<ServicioPermisosAplicaciones>();
+builder.Services.AddSingleton<ColaCambiosPermisos>();
+builder.Services.AddSingleton<AutenticadorAplicaciones>();
+builder.Services.AddHostedService<TrabajadorCambiosPermisos>();
 builder.Services.AddSingleton(new OpcionesCorreo(                                
     builder.Configuration["Correo:Servidor"] ?? "localhost",
     builder.Configuration.GetValue("Correo:Puerto", 1025),

@@ -8,6 +8,9 @@ public static class ClavesRedis
     /// <summary>Copia de los permisos efectivos de un usuario (caché de 10 minutos, T-22).</summary>
     public static string Permisos(string usuario) => $"msc-rbac:permisos:{usuario.ToLowerInvariant()}";
 
+    /// <summary>Contador que sube cada vez que cambian los permisos del usuario (CP-41).</summary>
+    public static string PermisosVersion(string usuario) => $"msc-rbac:permisos-version:{usuario.ToLowerInvariant()}";
+
     /// <summary>Desde cuándo las sesiones de un usuario dejan de valer (baja, cambio de contraseña).</summary>
     public static string SesionRevocada(string usuario) => $"msc-rbac:sesion-revocada:{usuario.ToLowerInvariant()}";
 }

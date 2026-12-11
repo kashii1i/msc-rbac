@@ -2,6 +2,7 @@ using System.Security.Claims;
 using FastEndpoints;
 using Msc.Rbac.Infrastructure.Colaboradores;
 using ErrorResponse = Msc.Rbac.Api.Features.Acceso.ErrorResponse;
+using Msc.Rbac.Infrastructure.Aplicaciones;
 
 namespace Msc.Rbac.Api.Features.Colaboradores;
 
@@ -30,7 +31,7 @@ internal static class RespuestasColaborador
 }
 
 /// <summary>POST /api/colaboradores/{usuario}/perfiles: asigna un perfil en su versión actual (HU07).</summary>
-public sealed class AsignarPerfilEndpoint(RepositorioColaboradores repositorio) : Endpoint<AsignarPerfilRequest>
+public sealed class AsignarPerfilEndpoint(RepositorioColaboradores repositorio, ColaCambiosPermisos cola) : Endpoint<AsignarPerfilRequest>
 {
     public override void Configure()
     {
@@ -50,6 +51,7 @@ public sealed class AsignarPerfilEndpoint(RepositorioColaboradores repositorio) 
             await Send.ResultAsync(error);
             return;
         }
+        await cola.ProcesarSinFallarAsync(ct);
         await Send.NoContentAsync(ct);
     }
 }

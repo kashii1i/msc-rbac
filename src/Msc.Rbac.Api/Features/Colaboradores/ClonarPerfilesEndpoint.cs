@@ -2,13 +2,14 @@ using System.Security.Claims;
 using FastEndpoints;
 using Msc.Rbac.Infrastructure.Colaboradores;
 using ErrorResponse = Msc.Rbac.Api.Features.Acceso.ErrorResponse;
+using Msc.Rbac.Infrastructure.Aplicaciones;
 
 namespace Msc.Rbac.Api.Features.Colaboradores;
 
 public sealed record ClonarRequest(string? Origen, string? Motivo, string? Ticket);
 
 /// <summary>POST /api/colaboradores/{destino}/clonar: copia los perfiles del origen, nunca las excepciones (HU08).</summary>
-public sealed class ClonarPerfilesEndpoint(RepositorioColaboradores repositorio) : Endpoint<ClonarRequest>
+public sealed class ClonarPerfilesEndpoint(RepositorioColaboradores repositorio, ColaCambiosPermisos cola) : Endpoint<ClonarRequest>
 {
     public override void Configure()
     {
@@ -45,6 +46,7 @@ public sealed class ClonarPerfilesEndpoint(RepositorioColaboradores repositorio)
             await Send.ResultAsync(error);
             return;
         }
+        await cola.ProcesarSinFallarAsync(ct);
         await Send.NoContentAsync(ct);
     }
 }

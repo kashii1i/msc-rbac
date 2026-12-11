@@ -2,6 +2,7 @@ using System.Security.Claims;
 using FastEndpoints;
 using Msc.Rbac.Infrastructure.Excepciones;
 using ErrorResponse = Msc.Rbac.Api.Features.Acceso.ErrorResponse;
+using Msc.Rbac.Infrastructure.Aplicaciones;
 
 namespace Msc.Rbac.Api.Features.Excepciones;
 
@@ -22,7 +23,7 @@ internal static class RespuestasExcepcion
 }
 
 /// <summary>POST /api/excepciones/{id}/aprobar: la aprueba otro admin y rige desde ya (T-19).</summary>
-public sealed class AprobarExcepcionEndpoint(RepositorioExcepciones repositorio) : EndpointWithoutRequest
+public sealed class AprobarExcepcionEndpoint(RepositorioExcepciones repositorio, ColaCambiosPermisos cola) : EndpointWithoutRequest
 {
     public override void Configure()
     {
@@ -37,6 +38,7 @@ public sealed class AprobarExcepcionEndpoint(RepositorioExcepciones repositorio)
 
         var error = RespuestasExcepcion.Error(resultado);
         if (error is not null) { await Send.ResultAsync(error); return; }
+        await cola.ProcesarSinFallarAsync(ct);
         await Send.NoContentAsync(ct);
     }
 }

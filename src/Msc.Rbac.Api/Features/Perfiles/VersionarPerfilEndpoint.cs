@@ -3,6 +3,7 @@ using System.Text.Json;
 using FastEndpoints;
 using Msc.Rbac.Infrastructure.Perfiles;
 using ErrorResponse = Msc.Rbac.Api.Features.Acceso.ErrorResponse;
+using Msc.Rbac.Infrastructure.Aplicaciones;
 
 namespace Msc.Rbac.Api.Features.Perfiles;
 
@@ -12,7 +13,7 @@ public sealed record CambioDePerfilRequest(
     List<PermisoElegido>? Permisos, string? AplicarA, List<string>? Usuarios, string? Motivo, string? Marca);
 
 /// <summary>POST /api/perfiles/{id}/versiones: guarda una versión nueva y la aplica a todos o a algunos (HU03).</summary>
-public sealed class VersionarPerfilEndpoint(RepositorioPerfiles repositorio)
+public sealed class VersionarPerfilEndpoint(RepositorioPerfiles repositorio, ColaCambiosPermisos cola)
     : Endpoint<CambioDePerfilRequest, PerfilDetalle>
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -64,6 +65,7 @@ public sealed class VersionarPerfilEndpoint(RepositorioPerfiles repositorio)
                 return;
         }
 
+        await cola.ProcesarSinFallarAsync(ct);
         await Send.OkAsync((await repositorio.DetalleAsync(idPerfil, ct))!, ct);
     }
 
