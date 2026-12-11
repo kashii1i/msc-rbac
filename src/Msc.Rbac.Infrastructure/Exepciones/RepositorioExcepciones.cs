@@ -20,6 +20,14 @@ public enum ResultadoExcepcion
     MismaPersona       // ERR-04
 }
 
+/// <summary>Un archivo de respaldo, tal como se muestra en la lista (sin su contenido).</summary>
+public sealed record AdjuntoResumen(string Nombre, string Tipo, long Bytes);
+
+/// <summary>Una excepción tal como la ve el Admin TI.</summary>
+public sealed record ExcepcionVista(
+    int Id, string Usuario, string NombreColaborador, string Tipo, string Sistema, string PerfilLegado,
+    DateOnly Termina, string Motivo, string Ticket, string SolicitadaPor, string Estado, List<AdjuntoResumen> Adjuntos);
+
 /// <summary>Excepciones temporales (concesión o retiro) y sus adjuntos de respaldo (T-19).</summary>
 public sealed class RepositorioExcepciones(FabricaConexiones conexiones)
 {
@@ -101,4 +109,136 @@ public sealed class RepositorioExcepciones(FabricaConexiones conexiones)
             return ResultadoExcepcion.FechaInvalida;
         }
     }
+
+        // Lista las excepciones por estado (PENDIENTE, APROBADA o TODAS). Las aprobadas ya vencidas salen como VENCIDA.
+    public async Task<List<ExcepcionVista>> ListarAsync(string estado, string? usuario, CancellationToken ct)
+    {
+        const string sql = """
+            SET NOCOUNT ON;
+            DECLARE @hoy date = CAST(SYSUTCDATETIME() AS date);
+
+            SELECT e.id_excepcion AS id, c.dc_usuario AS usuario, c.nombre AS nombre,
+                   IIF(e.tipo = 'C', 'CONCESION', 'RETIRO') AS tipo, s.dg_sistema AS sistema, lp.dg_perfil AS perfil,
+                   e.fecha_termino AS termina, e.justificacion AS motivo, e.ticket AS ticket,
+                   cu.nombre_usuario AS solicitada_por,
+                   IIF(e.estado = 'APROBADA' AND e.fecha_termino < @hoy, 'VENCIDA', e.estado) AS estado_visible
+            INTO #lista
+            FROM rbac.excepcion e
+            JOIN rbac.colaborador c ON c.id_colaborador = e.id_colaborador
+            JOIN dbo.tb_sistema s ON s.dc_sistema = e.dc_sistema
+            JOIN dbo.tb_perfil lp ON lp.dc_perfil = e.dc_perfil
+            JOIN rbac.cuenta cu ON cu.id_cuenta = e.solicitada_por
+            WHERE (@usuario IS NULL OR c.dc_usuario = @usuario);
+
+            SELECT * FROM #lista
+            WHERE @estado = 'TODAS' OR estado_visible = @estado
+            ORDER BY id DESC;   
+
+            -- Los adjuntos cuelgan del evento EXCEPCION_SOLICITADA de cada excepción
+            SELECT CAST(JSON_VALUE(ev.detalle, '$.idExcepcion') AS int), a.nombre_archivo, DATALENGTH(a.contenido)
+            FROM rbac.evento_auditoria ev
+            JOIN rbac.adjunto_auditoria a ON a.id_evento = ev.id_evento
+            WHERE ev.tipo_evento = 'EXCEPCION_SOLICITADA'
+              AND CAST(JSON_VALUE(ev.detalle, '$.idExcepcion') AS int) IN (SELECT id FROM #lista);
+            """;
+
+        await using var cn = conexiones.Crear();
+        await cn.OpenAsync(ct);
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.Parameters.AddWithValue("@estado", estado);
+        cmd.Parameters.AddWithValue("@usuario", (object?)usuario ?? DBNull.Value);
+        await using var lector = await cmd.ExecuteReaderAsync(ct);
+
+        // 1. Las excepciones
+        var lista = new List<ExcepcionVista>();
+        while (await lector.ReadAsync(ct))
+        {
+            lista.Add(new ExcepcionVista(
+                lector.GetInt32(0), lector.GetString(1), lector.GetString(2), lector.GetString(3),
+                lector.GetString(4), lector.GetString(5), DateOnly.FromDateTime(lector.GetDateTime(6)),
+                lector.GetString(7), lector.GetString(8), lector.GetString(9), lector.GetString(10), []));
+        }
+
+        // 2. Sus adjuntos (nombre, extensión y tamaño, nunca el contenido)
+        await lector.NextResultAsync(ct);
+        var porId = lista.ToDictionary(x => x.Id);
+        while (await lector.ReadAsync(ct))
+        {
+            if (porId.TryGetValue(lector.GetInt32(0), out var excepcion))
+            {
+                var nombre = lector.GetString(1);
+                excepcion.Adjuntos.Add(new AdjuntoResumen(
+                    nombre, Path.GetExtension(nombre).TrimStart('.').ToLowerInvariant(), lector.GetInt64(2)));
+            }
+        }
+        return lista;
+    }
+
+        // Aprueba o rechaza una excepción PENDIENTE. Nunca la resuelve quien la pidió (RI-03): ese intento queda en la bitácora.
+    public async Task<ResultadoExcepcion> ResolverAsync(
+        int idExcepcion, bool aprobar, string? motivo, int idAdmin, string operador, CancellationToken ct)
+    {
+        const string sql = """
+            SET NOCOUNT ON;
+            SET XACT_ABORT ON;
+            BEGIN TRAN;
+
+            DECLARE @estado varchar(12), @solicitadaPor int, @idColab int, @usuario varchar(50);
+            SELECT @estado = e.estado, @solicitadaPor = e.solicitada_por, @idColab = e.id_colaborador, @usuario = c.dc_usuario
+            FROM rbac.excepcion e WITH (UPDLOCK, HOLDLOCK)
+            JOIN rbac.colaborador c ON c.id_colaborador = e.id_colaborador
+            WHERE e.id_excepcion = @id;
+
+            -- 1. Tiene que seguir pendiente (ERR-05)
+            IF @estado IS NULL OR @estado <> 'PENDIENTE' BEGIN ROLLBACK; SELECT 'CAMBIO'; RETURN; END
+
+            -- 2. Separación de funciones (ERR-04): el intento se registra y no se cambia nada más
+            IF @solicitadaPor = @admin
+            BEGIN
+                INSERT rbac.evento_auditoria (id_operacion, tipo_evento, id_operador, id_colaborador, justificacion, detalle)
+                VALUES (NEWID(), 'INTENTO_AUTOAPROBACION', @operador, @idColab,
+                        N'Intentó resolver una excepción que él mismo pidió', CONCAT(N'{"idExcepcion":', @id, N'}'));
+                COMMIT;
+                SELECT 'MISMA';
+                RETURN;
+            END
+
+            -- 3. Resolver y registrar
+            UPDATE rbac.excepcion
+            SET estado = IIF(@aprobar = 1, 'APROBADA', 'RECHAZADA'), resuelta_por = @admin, resuelta_en = SYSUTCDATETIME()
+            WHERE id_excepcion = @id;
+
+            INSERT rbac.evento_auditoria (id_operacion, tipo_evento, id_operador, id_colaborador, justificacion, detalle)
+            VALUES (NEWID(), IIF(@aprobar = 1, 'EXCEPCION_APROBADA', 'EXCEPCION_RECHAZADA'), @operador, @idColab,
+                    @motivo, CONCAT(N'{"idExcepcion":', @id, N'}'));
+
+            -- 4. Si se aprobó: recalcular sus permisos y avisar al legado
+            IF @aprobar = 1
+            BEGIN
+                EXEC rbac.recalcular_permisos @usuario = @usuario;
+                INSERT rbac.cambio_pendiente (dc_usuario) VALUES (@usuario);
+            END
+
+            COMMIT;
+            SELECT 'OK';
+            """;
+
+        await using var cn = conexiones.Crear();
+        await cn.OpenAsync(ct);
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.Parameters.AddWithValue("@id", idExcepcion);
+        cmd.Parameters.AddWithValue("@aprobar", aprobar);
+        cmd.Parameters.AddWithValue("@motivo", (object?)motivo ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@admin", idAdmin);
+        cmd.Parameters.AddWithValue("@operador", operador);
+
+        return (string?)await cmd.ExecuteScalarAsync(ct) switch
+        {
+            "CAMBIO" => ResultadoExcepcion.YaNoPendiente,
+            "MISMA" => ResultadoExcepcion.MismaPersona,
+            _ => ResultadoExcepcion.Correcta
+        };
+    }
+
+    
 }
