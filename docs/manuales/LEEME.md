@@ -1,4 +1,4 @@
-# Manuales de la EVA 3 (versión para entregar)
+# Manuales del Portal de Accesos (versión para entregar)
 
 | Archivo | Qué es |
 |---|---|
@@ -15,11 +15,13 @@ fichas por paso y comandos en bloques tipo terminal.
 Para ver los Word igual que los PDF hay que tener instalada la fuente **Inter** (gratis en Google Fonts); si no, Word
 la reemplaza y los números de página del índice pueden correrse. El PDF es la versión exacta.
 
-## Pendiente
+## Versión actual
 
-- Manual de usuario: captura del correo con el enlace (cuando la API envíe correos).
-- Las pantallas del Hito 2 están capturadas del portal en modo de demostración; se vuelven a tomar del portal
-  desplegado con `scripts\capturas-manual.cmd https://lcs-v2.alumnos.itlopez.com` cuando las rutas estén en main.
+Versión 1.6 (19-12-2026). Agrega al manual de usuario los procedimientos 3.8 a 3.12 (crear y desactivar perfiles,
+departamentos, recertificación y bitácora), la clonación con perfiles elegidos y la sesión de 15 minutos con máximo de
+8 horas. Esos procedimientos nuevos todavía no tienen captura: se agregan del portal desplegado con
+`scripts\capturas-manual.cmd https://lcs-v2.alumnos.itlopez.com`, igual que la de comparar y clonar, que aún muestra
+la pantalla sin las casillas de perfiles.
 
 ## Cómo se generan (`fuente/`)
 

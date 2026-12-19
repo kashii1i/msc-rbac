@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { api, Sesion, usandoSimulada } from './api';
 import { Marco, Vista } from './componentes/Marco';
+import { alTerminarSesion } from './componentes/sesion';
 import { ActivarCuenta } from './paginas/ActivarCuenta';
+import { Bitacora } from './paginas/Bitacora';
 import { Colaboradores } from './paginas/Colaboradores';
 import { Comparar } from './paginas/Comparar';
+import { Departamentos } from './paginas/Departamentos';
 import { Excepciones } from './paginas/Excepciones';
 import { Ingreso } from './paginas/Ingreso';
 import { MisPermisos } from './paginas/MisPermisos';
 import { PedirEnlace } from './paginas/PedirEnlace';
+import { Recertificacion } from './paginas/Recertificacion';
 import { Perfiles } from './paginas/Perfiles';
 import { SolicitarAcceso } from './paginas/SolicitarAcceso';
 import { Solicitudes } from './paginas/Solicitudes';
@@ -27,6 +31,24 @@ export default function App() {
   const [vista, setVista] = useState<Vista>('mis-permisos');
 
   const [revisando, setRevisando] = useState(!enlace);
+  // Aviso que se muestra sobre el ingreso cuando la sesión terminó mientras se usaba el portal.
+  const [sesionTerminada, setSesionTerminada] = useState(false);
+
+  // Si la API responde que la sesión terminó (venció, o la cerró una baja o un cambio de contraseña), el portal vuelve
+  // al ingreso con un mensaje claro, en vez de dejar la pantalla con datos a medias.
+  useEffect(
+    () =>
+      alTerminarSesion(() => {
+        setSesion((actual) => {
+          if (actual) {
+            setSesionTerminada(true);
+            setPublica('ingreso');
+          }
+          return null;
+        });
+      }),
+    [],
+  );
 
   // Al recargar la página se recupera la sesión vigente (cookie), si la hay (GET /api/auth/sesion).
   useEffect(() => {
@@ -72,7 +94,9 @@ export default function App() {
         {aviso}
         {publica === 'ingreso' && (
           <Ingreso
+            avisoInicial={sesionTerminada ? 'Su sesión terminó. Ingrese nuevamente para continuar.' : ''}
             onIngreso={(s) => {
+              setSesionTerminada(false);
               setSesion(s);
               setVista(s.rol === 'ADMINISTRADOR_TI' ? 'solicitudes' : 'mis-permisos');
             }}
@@ -123,7 +147,10 @@ export default function App() {
         {vista === 'colaboradores' && <Colaboradores />}
         {vista === 'comparar' && <Comparar />}
         {vista === 'perfiles' && <Perfiles />}
+        {vista === 'departamentos' && <Departamentos />}
         {vista === 'excepciones' && <Excepciones sesion={sesion} />}
+        {vista === 'recertificacion' && <Recertificacion />}
+        {vista === 'bitacora' && <Bitacora />}
         {vista === 'mis-permisos' && <MisPermisos />}
       </Marco>
     </>

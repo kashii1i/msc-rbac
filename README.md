@@ -1,12 +1,16 @@
 # MSC RBAC · Portal de control de accesos
 
-Proyecto Integrado TIHV43 · INACAP · Grupo LCS v2 (G08, antes G07): Catalina (damus1) y José Morales (kashii1i).
+Proyecto Integrado TIHV43 · INACAP · Grupo LCS v2 (G08): Catalina (damus1) y José Morales (kashii1i).
 
 Portal de control de accesos basado en roles (RBAC) para MSC Chile. Reemplaza la administración manual de
 MSC.Security: los permisos se dan por perfil, las excepciones temporales las aprueba un segundo
 administrador, las bajas del directorio quitan los accesos al instante y cada cambio queda en una bitácora
 que no se puede alterar. Las aplicaciones satélite consultan los permisos de cada persona por una API con
 caché en Redis.
+
+Pantallas del Administrador TI: solicitudes de acceso, colaboradores (asignar perfiles y dar de baja), comparar y
+clonar, perfiles (crear, versionar y desactivar), departamentos, excepciones, recertificación de accesos y bitácora.
+Cualquier persona con cuenta ve sus propios permisos y cambia su contraseña.
 
 | | |
 |---|---|
@@ -86,6 +90,7 @@ queda registrado en `dbo.script_aplicado`.
 | `rbac/003_datos_semilla.sql` | Colaboradores vigentes del directorio, perfiles corporativos y permisos migrados |
 | `rbac/004_cuentas_prueba.sql` | Cuentas de prueba del portal (tabla siguiente) |
 | `rbac/005` a `007` | Formatos de respaldo de las excepciones, cálculo de permisos efectivos y procedimientos de fachada |
+| `rbac/008_recertificacion.sql` | Campañas de recertificación de accesos (HU11) |
 
 Cuentas de prueba por rol:
 
@@ -105,6 +110,9 @@ docente por un canal aparte, y se cambia con `deploy/linux/clave-cuentas-prueba.
 dotnet test MscRbac.slnx           # API: reglas, autorización por rol en todos los endpoints, caché
 scripts\probar-web.cmd             # portal de punta a punta con Playwright
 ```
+
+Cada pull request publica el informe de las pruebas de la API en el resumen del CI. Qué se ejecuta, dónde queda la
+evidencia y el último resultado de cada prueba: [`docs/pruebas/INFORME-EJECUCION.md`](docs/pruebas/INFORME-EJECUCION.md).
 
 Prueba de carga (T-25) en el servidor Linux, con k6 sobre 1000 colaboradores sintéticos y escalones de 150,
 300 y 600 usuarios de 5 minutos: [`tests/carga/LEEME.md`](tests/carga/LEEME.md). Resultados del 11-12-2026

@@ -155,7 +155,7 @@ cd C:\msc-rbac\codigo\tests\carga
 
 Debe terminar con `OK: msc_rbac_app tiene solo los permisos que la API necesita.`
 
-### 4.6 Clave de la aplicación de prueba (consulta de permisos, T-22)
+### 4.5 Clave de la aplicación de prueba (consulta de permisos, T-22)
 
 Las aplicaciones satélite consultan permisos con su código y una clave (CP-42). La clave de la aplicación de prueba
 (la 10) queda solo en el Linux; a la base va su hash.
@@ -164,7 +164,7 @@ Las aplicaciones satélite consultan permisos con su código y una clave (CP-42)
 2. Copiar la línea que imprime (`.\4-clave-aplicacion.ps1 -Sistema 10 -Hash ...`) y pegarla en la Windows 1, en
    PowerShell como administrador. Debe decir `LISTO`.
 
-### 4.7 Contraseña de las cuentas de prueba (repositorio público)
+### 4.6 Contraseña de las cuentas de prueba (repositorio público)
 
 `database/rbac/004_cuentas_prueba.sql` crea `rsalas`, `ctorres`, `lrojas`, `mgarcia` y `jperez` con la contraseña de
 desarrollo del portal simulado. Como el repositorio es público, en los servidores se reemplaza por una que no está en
@@ -177,7 +177,7 @@ el repositorio:
 3. Entregar la contraseña al profesor y al equipo por un canal aparte (`grep CLAVE_CUENTAS_PRUEBA /etc/msc-rbac/secretos.env`).
    Las pruebas automáticas contra los servidores la piden como `PRUEBAS_CLAVE`.
 
-### 4.5 Comprobar
+### 4.7 Comprobar
 
 | Qué | Dónde |
 |---|---|
@@ -230,8 +230,8 @@ Los mismos scripts sirven en servidores propios: un Linux Debian 12 o Ubuntu 24.
 | La API responde 500 y el Visor de eventos dice "Login failed for user 'msc_rbac_app'" | Se desplegó la Windows 2 antes que la 1, o cambió `SQL_APP_PASSWORD` | Desplegar de nuevo la Windows 1 (`-Instancia api1`) y después la 2 |
 | Error al descargar SQL Server Express | Cambió el enlace de Microsoft | Descargar "SQL Server Express 2025" a mano y dejar el instalador (`SQLEXPR_x64_ESN.exe` en Windows en español) en `C:\msc-rbac\sql` |
 
-## 9. Pendientes conocidos
+## 9. Correo
 
-- El envío de correos queda configurado: `Correo__Servidor` y `Correo__Puerto` apuntan a Mailpit en el Linux, y
-  `Portal__Url` (parámetro `-Portal`, por defecto `https://lcs-v2.alumnos.itlopez.com`) es la dirección con la que la
-  API arma los enlaces de activación y recuperación. Lo usará la API desde la T-12 (HU17).
+El envío de correos queda configurado: `Correo__Servidor` y `Correo__Puerto` apuntan a Mailpit en el Linux, y
+`Portal__Url` (parámetro `-Portal`, por defecto `https://lcs-v2.alumnos.itlopez.com`) es la dirección con la que la
+API arma los enlaces de activación y recuperación de contraseña. Los correos de prueba se leen en Mailpit.

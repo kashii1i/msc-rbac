@@ -7,7 +7,8 @@ distintas aplicaciones de la empresa.
 - **Dirección:** https://lcs-v2.alumnos.itlopez.com (ambiente de evaluación)
 - **Quiénes lo usan:**
   - **Colaborador:** cualquier persona de MSC. Ve sus propios permisos y cambia su contraseña.
-  - **Administrador TI:** aprueba accesos, asigna perfiles, maneja excepciones y da de baja.
+  - **Administrador TI:** aprueba accesos, asigna y mantiene perfiles y departamentos, maneja excepciones, da de baja,
+    recertifica accesos y consulta la bitácora.
 
 | Si usted es… | Lea |
 |---|---|
@@ -36,8 +37,8 @@ Desde esta pantalla también puede:
 > use "Olvidé mi contraseña" en vez de seguir probando. Por seguridad, el mensaje es siempre el mismo
 > ("Usuario o contraseña incorrectos"), sin indicar cuál de los dos está mal.
 
-La sesión se cierra sola después de **30 minutos sin uso**. Al terminar, presione **Cerrar sesión**, sobre todo en
-equipos compartidos.
+La sesión se cierra sola después de **15 minutos sin uso**, y dura como máximo **8 horas** (un turno) aunque se siga
+usando. Al terminar, presione **Cerrar sesión**, sobre todo en equipos compartidos.
 
 ## 2. Primera vez: pedir acceso y crear la contraseña
 
@@ -114,9 +115,11 @@ Sirve cuando alguien asume el cargo de otra persona y debe tener sus mismos acce
 1. Menú **Comparar y clonar**.
 2. Elija la **Referencia** (la persona cuyos accesos se copian) y el **Destino**. Presione **Comparar**.
 3. Las filas **destacadas** son las diferencias entre ambos.
-4. Escriba el **motivo** y el **ticket**, y presione **Clonar perfiles**.
+4. En **Perfiles que se copian** quedan marcados todos los perfiles de la referencia. Desmarque los que no corresponden;
+   si el destino ya tiene alguno, se indica al lado.
+5. Escriba el **motivo** y el **ticket**, y presione **Clonar perfiles**.
 
-Se copian los **perfiles** de la referencia. **Las excepciones nunca se copian**, porque son personales y temporales.
+Se copian solo los **perfiles marcados**. **Las excepciones nunca se copian**, porque son personales y temporales.
 
 ## 6. Perfiles (Administrador TI)
 
@@ -132,6 +135,15 @@ Un perfil es un paquete de permisos de varias aplicaciones (por ejemplo, "Operad
    - **Solo a algunos**: marque a quiénes. Los demás **siguen en su versión actual**. Sirve, por ejemplo, para probar
      un cambio con una persona antes de aplicarlo a todo el equipo.
 4. Escriba el **motivo** y presione **Guardar versión nueva**.
+
+**Crear un perfil:** presione **Nuevo perfil**, escriba el **nombre**, elija el **departamento**, marque al menos un
+**permiso**, escriba el **motivo** y presione **Crear perfil**. Queda en la versión 1 y ya se puede asignar. El nombre no
+se puede repetir dentro del mismo departamento.
+
+**Desactivar un perfil:** abra el perfil y, en **Desactivar el perfil**, escriba el motivo y presione **Desactivar
+perfil**. Solo se puede si **nadie lo tiene asignado**: si alguien lo tiene, la pantalla lo indica y hay que quitárselo
+o asignarle otro perfil primero. Un perfil desactivado no se borra (su historia se conserva), no se puede asignar y se
+puede volver a **activar**.
 
 ## 7. Excepciones (Administrador TI)
 
@@ -156,6 +168,46 @@ distinto del que la pidió presiona **Aprobar**, o **Rechazar…** indicando el 
 las suyas y no puede aprobarlas.
 
 Al aprobarse, el permiso rige de inmediato y **se quita solo** en la fecha de término.
+
+## 7b. Departamentos (Administrador TI)
+
+Los departamentos organizan los perfiles.
+
+1. Menú **Departamentos**.
+2. **Crear:** escriba el nombre y presione **Crear departamento**. No se puede repetir un nombre.
+3. **Cambiar nombre:** presione **Cambiar nombre**, escriba el nuevo y presione **Guardar nombre**.
+4. **Desactivar:** presione **Desactivar**, escriba el motivo y presione **Confirmar**. Solo se puede si el departamento
+   **no tiene perfiles vigentes**; si los tiene, la pantalla lo indica. Un departamento desactivado no se borra y se
+   puede volver a **activar**.
+
+## 7c. Recertificación de accesos (Administrador TI)
+
+Cada cierto tiempo se revisa si los accesos de un departamento siguen correspondiendo.
+
+1. Menú **Recertificación**.
+2. Elija el **departamento a revisar** y presione **Abrir campaña**. La campaña toma los accesos vigentes de las personas
+   activas de ese departamento: sus perfiles, sus excepciones vigentes y los permisos migrados del sistema anterior.
+   Un departamento tiene una sola campaña abierta a la vez.
+3. Para cada acceso:
+   - **Confirmar** si sigue correspondiendo.
+   - **Revocar** si ya no corresponde: escriba el motivo y presione **Confirmar revocación**. El acceso se quita
+     **al instante**.
+
+   Cada decisión es definitiva y queda en la bitácora.
+4. Cuando todos los accesos están revisados, presione **Cerrar campaña**. La campaña cerrada queda de **solo lectura**,
+   como evidencia de quién decidió qué y por qué.
+
+## 7d. Bitácora de auditoría (Administrador TI)
+
+Registro de cada cambio de accesos: quién lo hizo, cuándo, a quién y por qué. **Nadie puede modificarlo ni borrarlo.**
+
+1. Menú **Bitácora**. Los eventos aparecen del más nuevo al más antiguo, 25 por página.
+2. Filtre por **colaborador**, **tipo de evento**, **fechas** (desde y hasta) o **ticket**, y presione **Buscar**.
+   **Limpiar filtros** vuelve a mostrar todo.
+3. **Ver detalle** muestra los datos del evento y sus **adjuntos**, que se pueden descargar.
+
+También quedan los eventos de seguridad: cada ingreso fallido (nunca la contraseña) y cada intento de hacer algo que
+el rol no permite.
 
 ## 8. Mis permisos y cambio de contraseña (todos)
 
@@ -194,7 +246,28 @@ Cuando TI cambia los permisos en el portal, la siguiente consulta ya trae el cam
 | `401` ERR-09 | Revisar código y clave de la aplicación; si TI acaba de cambiar la clave, esperar 1 minuto. |
 | `400` ERR-03 | `sistema` debe ser un número. |
 
-## 9. Mensajes de error
+## 9. Cuando algo falla
+
+### 9.1 Qué ve cada rol cuando algo falla
+
+Cada pantalla muestra su propio recuadro rojo cuando no puede cargar su información: dice **qué** no se pudo cargar
+(por ejemplo, "No se pudo cargar sus permisos"), **por qué**, **qué hacer** y, cuando lo hay, el **código para TI**.
+La pantalla nunca queda en "Cargando…" ni muestra una lista vacía como si no hubiera datos.
+
+| Qué pasó | Colaborador | Administrador TI | Botón en el recuadro |
+|---|---|---|---|
+| No hay conexión con el servidor | En **Mis permisos**: "No se pudo cargar sus permisos. No hay conexión con el servidor." | En la pantalla que estaba usando (Solicitudes, Colaboradores, Perfiles, Comparar y clonar, Excepciones), con el mismo texto | **Reintentar** |
+| Su sesión terminó (venció o la cuenta fue dada de baja) | Vuelve a la pantalla de ingreso con el aviso "Su sesión terminó. Ingrese nuevamente para continuar." | Igual que el Colaborador; lo que no alcanzó a guardar debe repetirlo | **Ingresar de nuevo** |
+| La cuenta no tiene el permiso | No ve las pantallas de administración en el menú | Si su rol cambió mientras trabajaba: "Su cuenta no tiene permiso para ver esta información." | Ninguno: pida el acceso a TI con un ticket |
+| Lo que abrió ya no existe | — | Al abrir la ficha de un colaborador o un perfil que otro administrador cambió: "Lo que busca ya no existe o fue cambiado por otra persona." | **Reintentar** o volver a la lista |
+| El servidor tuvo un problema | "El servidor tuvo un problema al responder." y el código para TI | Lo mismo, en la pantalla que falló | **Reintentar**; si se repite, avise a TI con la hora y el código |
+
+- Si falla una acción (aprobar, guardar, dar de baja), la pantalla no se borra: el mensaje aparece arriba con su código
+  ERR-xx, y la tabla de la sección 9.2 dice qué hacer.
+- Si falla el servidor de caché (Redis), el portal y las aplicaciones siguen respondiendo con los permisos de la base de
+  datos; nadie ve un error, solo una respuesta algo más lenta.
+
+### 9.2 Catálogo de mensajes de error
 
 | Código | Qué significa | Qué hacer |
 |---|---|---|
