@@ -2,7 +2,9 @@ import {
   Api,
   Colaborador,
   CorreoSimulado,
+  Departamento,
   ErrorApi,
+  EventoBitacora,
   Excepcion,
   Perfil,
   PerfilDetalle,
@@ -10,6 +12,7 @@ import {
   PermisoLegado,
   Sesion,
   Solicitud,
+  TAMANO_BITACORA,
 } from './tipos';
 
 // API simulada en el navegador, con los datos de prueba del informe EVA 2.
@@ -83,6 +86,18 @@ const perfiles: PerfilInterno[] = [
     marca: 1,
   },
 ];
+// Catálogo de departamentos (HU06). Datos semilla como en database/rbac/003_datos_semilla.sql.
+const departamentos: Omit<Departamento, 'perfilesVigentes'>[] = [
+  { id: 1, nombre: 'IT', activo: true },
+  { id: 2, nombre: 'Operaciones', activo: true },
+  { id: 3, nombre: 'Finanzas', activo: true },
+];
+const conPerfiles = (d: Omit<Departamento, 'perfilesVigentes'>): Departamento => ({
+  ...d,
+  perfilesVigentes: perfiles.filter((p) => p.activo && p.departamento === d.nombre).length,
+});
+const nombreLimpio = (nombre: string) => nombre.trim().split(/\s+/).filter(Boolean).join(' ');
+
 const ultima = (p: PerfilInterno) => p.versiones[p.versiones.length - 1];
 const resumenPerfil = (p: PerfilInterno): Perfil => ({
   id: p.id,
@@ -172,6 +187,35 @@ const conflicto = () =>
 const faltanCampos = () => new ErrorApi('ERR-03', 'Complete los campos obligatorios marcados.');
 const hoy = () => new Date().toISOString().slice(0, 10);
 const sumarDias = (dias: number) => new Date(Date.now() + dias * 86_400_000).toISOString().slice(0, 10);
+
+// Bitácora simulada: solo se agregan eventos, nunca se modifican ni se borran (como la tabla ledger real).
+const bitacora: EventoBitacora[] = [];
+function registrar(
+  tipo: string,
+  usuario: string | null,
+  datos: { justificacion?: string; ticket?: string; detalle?: Record<string, unknown>; operador?: string } = {},
+) {
+  const p = usuario ? buscar(usuario) : undefined;
+  bitacora.push({
+    id: bitacora.length + 1,
+    idOperacion: crypto.randomUUID(),
+    fechaUtc: new Date().toISOString(),
+    tipo,
+    operador: datos.operador ?? sesion?.usuario ?? null,
+    usuario: p?.usuario ?? usuario,
+    nombreColaborador: p?.nombre ?? null,
+    ticket: datos.ticket ?? null,
+    justificacion: datos.justificacion ?? null,
+    detalle: datos.detalle ?? {},
+    anulaA: null,
+    adjuntos: [],
+  });
+}
+for (const p of personas.filter((x) => x.cuenta === 'ACTIVA'))
+  registrar('CARGA_INICIAL', p.usuario, {
+    operador: 'SEED_RBAC',
+    justificacion: 'Migración inicial desde el sistema legado',
+  });
 
 /** Permisos efectivos = perfiles (en la versión de cada persona) + concesiones − retiros vigentes (MotorPermisos). */
 function permisosDe(p: Persona): PermisoEfectivo[] {
@@ -349,6 +393,10 @@ export const apiSimulada: Api = {
     p.cuenta = 'PENDIENTE_ACTIVACION';
     p.asignaciones.push({ idPerfil, version: ultima(perfiles.find((x) => x.id === idPerfil)!).version });
     p.marca++;
+    registrar('ACCESO_APROBADO', p.usuario, {
+      justificacion: 'Solicitud de acceso aprobada',
+      detalle: { idSolicitud: id, idPerfil, version: ultima(perfil).version },
+    });
     enviarEnlace(p.usuario, 'activar');
   },
 
@@ -361,7 +409,8 @@ export const apiSimulada: Api = {
 
   async listarPerfiles() {
     await espera(150);
-    return perfiles.filter((p) => p.activo).map(resumenPerfil);
+    // Como la API real: todos, también los desactivados (las pantallas que asignan muestran solo los vigentes).
+    return perfiles.map(resumenPerfil);
   },
 
   async misPermisos() {
@@ -412,6 +461,10 @@ export const apiSimulada: Api = {
     const nueva = { version: ultima(p).version + 1, permisos: cambio.permisos.map(clave) };
     p.versiones.push(nueva);
     p.marca++;
+    registrar('PERFIL_VERSIONADO', null, {
+      justificacion: cambio.motivo.trim(),
+      detalle: { idPerfil: id, version: nueva.version, aplicarA: cambio.aplicarA },
+    });
     for (const x of personas) {
       for (const a of x.asignaciones) {
         if (a.idPerfil !== id) continue;
@@ -459,6 +512,7 @@ export const apiSimulada: Api = {
       throw new ErrorApi('ERR-06', 'El colaborador ya tiene ese perfil.');
     p.asignaciones.push({ idPerfil, version: ultima(perfil).version });
     p.marca++;
+    registrar('PERFIL_ASIGNADO', p.usuario, { detalle: { idPerfil, version: ultima(perfil).version } });
   },
 
   async quitarPerfil(usuario, idPerfil, marca) {
@@ -468,6 +522,7 @@ export const apiSimulada: Api = {
     if (marca !== String(p.marca)) throw conflicto();
     p.asignaciones = p.asignaciones.filter((a) => a.idPerfil !== idPerfil);
     p.marca++;
+    registrar('PERFIL_QUITADO', p.usuario, { detalle: { idPerfil } });
   },
 
   async darDeBaja(usuario, motivo, marca) {
@@ -479,6 +534,7 @@ export const apiSimulada: Api = {
     if (p.usuario === yo.usuario) throw new ErrorApi('ERR-09', 'No tiene permiso para realizar esta acción.', 403);
     p.estado = 'DESACTIVADO'; // baja inmediata: sin permisos efectivos desde ya (y se borra su copia en Redis)
     p.marca++;
+    registrar('BAJA_MANUAL', p.usuario, { justificacion: motivo.trim(), detalle: { origen: 'MANUAL' } });
   },
 
   async compararColaboradores(a, b) {
@@ -492,18 +548,24 @@ export const apiSimulada: Api = {
     return { a: colaboradorDe(pa), b: colaboradorDe(pb) };
   },
 
-  async clonarPerfiles(origen, destino, motivo, ticket) {
+  async clonarPerfiles(origen, destino, motivo, ticket, elegidos) {
     await espera();
     exigirAdmin();
     if (origen.trim().toLowerCase() === destino.trim().toLowerCase())
       throw new ErrorApi('ERR-07', 'Seleccione dos colaboradores distintos.');
     if (!motivo.trim() || !ticket.trim()) throw faltanCampos();
+    if (elegidos.length === 0) throw new ErrorApi('ERR-03', 'Elija al menos un perfil para copiar.');
     const o = personaActiva(origen);
     const d = personaActiva(destino);
     // Se copian los perfiles (en su versión vigente), nunca las excepciones (HU07).
-    for (const a of o.asignaciones)
+    for (const a of o.asignaciones.filter((x) => elegidos.includes(x.idPerfil)))
       if (!d.asignaciones.some((x) => x.idPerfil === a.idPerfil)) d.asignaciones.push({ ...a });
     d.marca++;
+    registrar('PERFILES_CLONADOS', d.usuario, {
+      justificacion: motivo.trim(),
+      ticket: ticket.trim(),
+      detalle: { origen: o.usuario, perfiles: elegidos },
+    });
   },
 
   async listarExcepciones(estado) {
@@ -546,6 +608,11 @@ export const apiSimulada: Api = {
         bytes: a.size,
       })),
     });
+    registrar('EXCEPCION_SOLICITADA', p.usuario, {
+      justificacion: d.motivo.trim(),
+      ticket: d.ticket.trim(),
+      detalle: { idExcepcion: excepciones.length, tipo: d.tipo },
+    });
   },
 
   async aprobarExcepcion(id) {
@@ -553,10 +620,16 @@ export const apiSimulada: Api = {
     const yo = exigirAdmin();
     const e = excepciones.find((x) => x.id === id);
     if (!e || e.estado !== 'PENDIENTE') throw conflicto();
-    if (e.solicitadaPor === yo.usuario)
+    if (e.solicitadaPor === yo.usuario) {
+      registrar('INTENTO_AUTOAPROBACION', e.usuario, {
+        justificacion: 'Intentó resolver una excepción que él mismo pidió',
+        detalle: { idExcepcion: id },
+      });
       throw new ErrorApi('ERR-04', 'No puede aprobar una solicitud creada por usted.', 403);
+    }
     e.estado = 'APROBADA';
     buscar(e.usuario)!.marca++;
+    registrar('EXCEPCION_APROBADA', e.usuario, { detalle: { idExcepcion: id } });
   },
 
   async rechazarExcepcion(id, motivo) {
@@ -568,7 +641,148 @@ export const apiSimulada: Api = {
     if (e.solicitadaPor === yo.usuario)
       throw new ErrorApi('ERR-04', 'No puede aprobar una solicitud creada por usted.', 403);
     e.estado = 'RECHAZADA';
+    registrar('EXCEPCION_RECHAZADA', e.usuario, { justificacion: motivo.trim(), detalle: { idExcepcion: id } });
   },
+
+  async crearPerfil(d) {
+    await espera();
+    exigirAdmin();
+    const nombre = nombreLimpio(d.nombre);
+    if (!nombre || nombre.length > 100 || d.permisos.length === 0 || !d.motivo.trim())
+      throw new ErrorApi(
+        'ERR-03',
+        'Complete los campos obligatorios marcados: nombre, departamento, al menos un permiso y el motivo.',
+      );
+    const dep = departamentos.find((x) => x.id === d.idDepartamento && x.activo);
+    if (!dep) throw new ErrorApi('ERR-06', 'El departamento no existe o está desactivado.');
+    if (perfiles.some((x) => x.departamento === dep.nombre && x.nombre.toLowerCase() === nombre.toLowerCase()))
+      throw new ErrorApi('ERR-06', 'Ya existe un perfil con ese nombre en el departamento.', 409);
+    const claves = d.permisos.map(clave);
+    if (claves.some((k) => !catalogo.some((c) => clave(c) === k)))
+      throw new ErrorApi('ERR-03', 'Uno de los permisos elegidos no existe en el catálogo.');
+    const nuevo: PerfilInterno = {
+      id: Math.max(...perfiles.map((x) => x.id)) + 1,
+      nombre,
+      departamento: dep.nombre,
+      activo: true,
+      versiones: [{ version: 1, permisos: [...new Set(claves)] }],
+      marca: 1,
+    };
+    perfiles.push(nuevo);
+    registrar('PERFIL_CREADO', null, {
+      justificacion: d.motivo.trim(),
+      detalle: { idPerfil: nuevo.id, nombre, idDepartamento: dep.id, version: 1 },
+    });
+    return perfilDetalle(nuevo);
+  },
+
+  async cambiarEstadoPerfil(id, activo, motivo, marca) {
+    await espera();
+    exigirAdmin();
+    const p = perfiles.find((x) => x.id === id);
+    if (!p) throw new ErrorApi('ERR-06', 'El perfil no existe.', 404);
+    if (!activo && !motivo.trim()) throw faltanCampos();
+    if (!activo && personas.some((x) => x.estado === 'ACTIVO' && x.asignaciones.some((a) => a.idPerfil === id)))
+      throw new ErrorApi(
+        'ERR-06',
+        'El perfil tiene colaboradores asignados. Quíteselo o asígneles otro perfil antes de desactivarlo.',
+        409,
+      );
+    if (activo && !departamentos.some((d) => d.nombre === p.departamento && d.activo))
+      throw new ErrorApi('ERR-06', 'El departamento del perfil está desactivado. Actívelo primero.');
+    if (marca !== String(p.marca)) throw conflicto();
+    p.activo = activo;
+    p.marca++;
+    registrar(activo ? 'PERFIL_ACTIVADO' : 'PERFIL_DESACTIVADO', null, {
+      justificacion: motivo.trim() || undefined,
+      detalle: { idPerfil: id, version: ultima(p).version },
+    });
+    return perfilDetalle(p);
+  },
+
+  async listarDepartamentos() {
+    await espera(150);
+    exigirAdmin();
+    return [...departamentos]
+      .sort((a, b) => Number(b.activo) - Number(a.activo) || a.nombre.localeCompare(b.nombre))
+      .map(conPerfiles);
+  },
+
+  async crearDepartamento(nombreEscrito) {
+    await espera();
+    exigirAdmin();
+    const nombre = nombreLimpio(nombreEscrito);
+    if (!nombre || nombre.length > 100)
+      throw new ErrorApi('ERR-03', 'Escriba el nombre del departamento (hasta 100 caracteres).');
+    if (departamentos.some((d) => d.nombre.toLowerCase() === nombre.toLowerCase()))
+      throw new ErrorApi('ERR-06', 'Ya existe un departamento con ese nombre.', 409);
+    const nuevo = { id: Math.max(...departamentos.map((d) => d.id)) + 1, nombre, activo: true };
+    departamentos.push(nuevo);
+    registrar('DEPARTAMENTO_CREADO', null, { detalle: { idDepartamento: nuevo.id, nombre } });
+    return conPerfiles(nuevo);
+  },
+
+  async renombrarDepartamento(id, nombreEscrito) {
+    await espera();
+    exigirAdmin();
+    const nombre = nombreLimpio(nombreEscrito);
+    if (!nombre || nombre.length > 100)
+      throw new ErrorApi('ERR-03', 'Escriba el nombre del departamento (hasta 100 caracteres).');
+    const d = departamentos.find((x) => x.id === id);
+    if (!d) throw new ErrorApi('ERR-06', 'El departamento no existe.', 404);
+    if (departamentos.some((x) => x.id !== id && x.nombre.toLowerCase() === nombre.toLowerCase()))
+      throw new ErrorApi('ERR-06', 'Ya existe un departamento con ese nombre.', 409);
+    const anterior = d.nombre;
+    for (const p of perfiles) if (p.departamento === anterior) p.departamento = nombre;
+    d.nombre = nombre;
+    registrar('DEPARTAMENTO_RENOMBRADO', null, { detalle: { idDepartamento: id, anterior, nombre } });
+  },
+
+  async cambiarEstadoDepartamento(id, activo, motivo) {
+    await espera();
+    exigirAdmin();
+    const d = departamentos.find((x) => x.id === id);
+    if (!d) throw new ErrorApi('ERR-06', 'El departamento no existe.', 404);
+    if (!activo && !motivo.trim()) throw faltanCampos();
+    if (!activo && conPerfiles(d).perfilesVigentes > 0)
+      throw new ErrorApi(
+        'ERR-06',
+        'El departamento tiene perfiles vigentes. Desactive o mueva esos perfiles antes de desactivarlo.',
+        409,
+      );
+    d.activo = activo;
+    registrar(activo ? 'DEPARTAMENTO_ACTIVADO' : 'DEPARTAMENTO_DESACTIVADO', null, {
+      justificacion: motivo.trim() || undefined,
+      detalle: { idDepartamento: id },
+    });
+  },
+
+  async consultarBitacora(f) {
+    await espera();
+    exigirAdmin();
+    if (f.desde && f.hasta && f.hasta < f.desde)
+      throw new ErrorApi('ERR-03', 'La fecha hasta no puede ser anterior a la fecha desde.');
+    const usuario = f.usuario.trim().toLowerCase();
+    const ticket = f.ticket.trim();
+    const dia = (iso: string) => iso.slice(0, 10);
+    const lista = bitacora
+      .filter((e) => !usuario || e.usuario === usuario)
+      .filter((e) => !f.tipo || e.tipo === f.tipo)
+      .filter((e) => !ticket || e.ticket === ticket)
+      .filter((e) => !f.desde || dia(e.fechaUtc) >= f.desde)
+      .filter((e) => !f.hasta || dia(e.fechaUtc) <= f.hasta)
+      .slice()
+      .reverse();
+    const pagina = Math.max(1, f.pagina);
+    return {
+      total: lista.length,
+      pagina,
+      tamano: TAMANO_BITACORA,
+      eventos: lista.slice((pagina - 1) * TAMANO_BITACORA, pagina * TAMANO_BITACORA),
+    };
+  },
+
+  urlAdjunto: () => '#',
 
   buzonSimulado: () => buzon,
 };
