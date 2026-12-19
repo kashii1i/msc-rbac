@@ -62,6 +62,58 @@ export interface CambioDePerfil {
   marca: string;
 }
 
+/** Datos para crear un perfil nuevo (HU07). Queda en la versión 1. */
+export interface NuevoPerfil {
+  nombre: string;
+  idDepartamento: number;
+  permisos: { idSistema: number; idPerfilLegado: number }[];
+  motivo: string;
+}
+
+/** Un departamento del catálogo propio (HU06). */
+export interface Departamento {
+  id: number;
+  nombre: string;
+  activo: boolean;
+  /** Perfiles vigentes del departamento: mientras haya alguno, no se puede desactivar. */
+  perfilesVigentes: number;
+}
+
+// ---------- Recertificación de accesos (HU11) ----------
+
+export interface CampanaResumen {
+  id: number;
+  idDepartamento: number;
+  departamento: string;
+  estado: 'ABIERTA' | 'CERRADA';
+  abiertaEn: string; // ISO 8601 en UTC
+  abiertaPor: string | null;
+  cerradaEn: string | null;
+  cerradaPor: string | null;
+  total: number;
+  confirmados: number;
+  revocados: number;
+}
+
+export type OrigenAcceso = 'PERFIL' | 'EXCEPCION' | 'MIGRADO';
+
+export interface ItemRecertificacion {
+  id: number;
+  usuario: string;
+  nombre: string;
+  origen: OrigenAcceso;
+  descripcion: string;
+  decision: 'CONFIRMA' | 'REVOCA' | null;
+  motivo: string | null;
+  decididaPor: string | null;
+  decididaEn: string | null;
+}
+
+export interface CampanaDetalle {
+  campana: CampanaResumen;
+  items: ItemRecertificacion[];
+}
+
 export type EstadoColaborador = 'ACTIVO' | 'DESACTIVADO';
 
 export interface ColaboradorResumen {
@@ -86,7 +138,7 @@ export interface Comparacion {
 }
 
 export type TipoExcepcion = 'CONCESION' | 'RETIRO';
-export type EstadoExcepcion = 'PENDIENTE' | 'APROBADA' | 'RECHAZADA' | 'VENCIDA';
+export type EstadoExcepcion = 'PENDIENTE' | 'APROBADA' | 'RECHAZADA' | 'VENCIDA' | 'REVOCADA';
 
 export interface Adjunto {
   nombre: string;
@@ -118,6 +170,51 @@ export interface NuevaExcepcion {
   motivo: string;
   ticket: string;
   adjuntos: File[];
+}
+
+/** Archivo de respaldo colgado de un evento de la bitácora (sin su contenido). */
+export interface AdjuntoEvento {
+  id: number;
+  nombre: string;
+  tipo: string;
+  bytes: number;
+}
+
+/** Un evento de la bitácora inmutable (rbac.evento_auditoria), como lo entrega GET /api/bitacora. */
+export interface EventoBitacora {
+  id: number;
+  idOperacion: string;
+  fechaUtc: string; // ISO 8601 en UTC
+  tipo: string;
+  operador: string | null;
+  usuario: string | null;
+  nombreColaborador: string | null;
+  ticket: string | null;
+  justificacion: string | null;
+  detalle: Record<string, unknown>;
+  anulaA: number | null;
+  adjuntos: AdjuntoEvento[];
+}
+
+/** Una página de la bitácora, con el total para paginar. */
+export interface PaginaBitacora {
+  total: number;
+  pagina: number;
+  tamano: number;
+  eventos: EventoBitacora[];
+}
+
+/** Eventos por página en la bitácora. */
+export const TAMANO_BITACORA = 25;
+
+/** Filtros de la bitácora (HU04). Todos opcionales; las fechas son AAAA-MM-DD. */
+export interface FiltroBitacora {
+  usuario: string;
+  tipo: string;
+  desde: string;
+  hasta: string;
+  ticket: string;
+  pagina: number;
 }
 
 /** Error de negocio con su código del catálogo ERR-01 a ERR-16 del informe. */
@@ -169,11 +266,35 @@ export interface Api {
   quitarPerfil(usuario: string, idPerfil: number, marca: string): Promise<void>;
   darDeBaja(usuario: string, motivo: string, marca: string): Promise<void>;
   compararColaboradores(a: string, b: string): Promise<Comparacion>;
-  clonarPerfiles(origen: string, destino: string, motivo: string, ticket: string): Promise<void>;
+  /** HU08: copia al destino los perfiles elegidos de la referencia (nunca las excepciones). */
+  clonarPerfiles(origen: string, destino: string, motivo: string, ticket: string, perfiles: number[]): Promise<void>;
   listarExcepciones(estado: EstadoExcepcion | 'TODAS'): Promise<Excepcion[]>;
   solicitarExcepcion(datos: NuevaExcepcion): Promise<void>;
   aprobarExcepcion(id: number): Promise<void>;
   rechazarExcepcion(id: number, motivo: string): Promise<void>;
+
+  // Perfiles y departamentos (HU07, HU06)
+  crearPerfil(datos: NuevoPerfil): Promise<PerfilDetalle>;
+  /** Activa o desactiva un perfil. Desactivar exige motivo y que nadie lo tenga asignado (CP-27). */
+  cambiarEstadoPerfil(id: number, activo: boolean, motivo: string, marca: string): Promise<PerfilDetalle>;
+  listarDepartamentos(): Promise<Departamento[]>;
+  crearDepartamento(nombre: string): Promise<Departamento>;
+  renombrarDepartamento(id: number, nombre: string): Promise<void>;
+  /** Activa o desactiva un departamento. Desactivar exige motivo y que no tenga perfiles vigentes. */
+  cambiarEstadoDepartamento(id: number, activo: boolean, motivo: string): Promise<void>;
+
+  // Recertificación (HU11)
+  listarCampanas(): Promise<CampanaResumen[]>;
+  obtenerCampana(id: number): Promise<CampanaDetalle>;
+  abrirCampana(idDepartamento: number): Promise<CampanaDetalle>;
+  /** Confirma o revoca un acceso. Revocar exige motivo y rige al instante. */
+  decidirAcceso(idCampana: number, idItem: number, decision: 'CONFIRMA' | 'REVOCA', motivo: string): Promise<void>;
+  cerrarCampana(id: number): Promise<void>;
+
+  // Bitácora (HU04)
+  consultarBitacora(filtro: FiltroBitacora): Promise<PaginaBitacora>;
+  /** Dirección para descargar un adjunto de la bitácora (la sesión viaja en la cookie). */
+  urlAdjunto(id: number): string;
 
   /** Solo en modo simulado: correos enviados, para probar el enlace sin servidor de correo. */
   buzonSimulado?(): CorreoSimulado[];

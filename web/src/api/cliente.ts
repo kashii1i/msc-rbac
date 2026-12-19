@@ -1,10 +1,16 @@
 import {
   Api,
+  CampanaDetalle,
+  CampanaResumen,
   Colaborador,
   ColaboradorResumen,
   Comparacion,
+  Departamento,
   ErrorApi,
   Excepcion,
+  FiltroBitacora,
+  PaginaBitacora,
+  TAMANO_BITACORA,
   Perfil,
   PerfilDetalle,
   PermisoEfectivo,
@@ -12,6 +18,7 @@ import {
   Sesion,
   Solicitud,
 } from './tipos';
+import { avisarSesionTerminada } from '../componentes/sesion';
 
 // Cliente real: llama a la API .NET. La sesión viaja en una cookie segura (credentials: 'include').
 async function pedir<T>(metodo: string, ruta: string, cuerpo?: unknown): Promise<T> {
@@ -35,7 +42,11 @@ async function pedir<T>(metodo: string, ruta: string, cuerpo?: unknown): Promise
     }
     // Un 401 sin código de negocio es una sesión vencida. Si la API mandó su código (por ejemplo ERR-13 al
     // ingresar con una contraseña equivocada), se respeta su mensaje.
-    if (respuesta.status === 401 && codigo === 'HTTP-401') mensaje = 'Su sesión terminó. Ingrese nuevamente.';
+    if (respuesta.status === 401 && codigo === 'HTTP-401') {
+      mensaje = 'Su sesión terminó. Ingrese nuevamente.';
+      // Toda la aplicación vuelve al ingreso (App lo ignora si todavía no había sesión, al abrir el portal).
+      if (ruta !== '/api/auth/sesion') avisarSesionTerminada();
+    }
     if (respuesta.status === 404 && codigo === 'HTTP-404')
       mensaje = 'Esta función todavía no está disponible en el servidor.';
     throw new ErrorApi(codigo, mensaje, respuesta.status);
@@ -45,6 +56,17 @@ async function pedir<T>(metodo: string, ruta: string, cuerpo?: unknown): Promise
 }
 
 const u = encodeURIComponent;
+
+/** Arma la consulta de la bitácora sin los filtros vacíos. */
+function consultaBitacora(f: FiltroBitacora) {
+  const q = new URLSearchParams({ pagina: String(f.pagina), tamano: String(TAMANO_BITACORA) });
+  if (f.usuario.trim()) q.set('usuario', f.usuario.trim());
+  if (f.tipo) q.set('tipo', f.tipo);
+  if (f.desde) q.set('desde', f.desde);
+  if (f.hasta) q.set('hasta', f.hasta);
+  if (f.ticket.trim()) q.set('ticket', f.ticket.trim());
+  return q.toString();
+}
 
 export const apiReal: Api = {
   ingresar: (usuario, contrasena) => pedir<Sesion>('POST', '/api/auth/ingresar', { usuario, contrasena }),
@@ -75,8 +97,8 @@ export const apiReal: Api = {
   darDeBaja: (usuario, motivo, marca) =>
     pedir<void>('POST', `/api/colaboradores/${u(usuario)}/baja`, { motivo, marca }),
   compararColaboradores: (a, b) => pedir<Comparacion>('GET', `/api/colaboradores/comparar?a=${u(a)}&b=${u(b)}`),
-  clonarPerfiles: (origen, destino, motivo, ticket) =>
-    pedir<void>('POST', `/api/colaboradores/${u(destino)}/clonar`, { origen, motivo, ticket }),
+  clonarPerfiles: (origen, destino, motivo, ticket, perfiles) =>
+    pedir<void>('POST', `/api/colaboradores/${u(destino)}/clonar`, { origen, motivo, ticket, perfiles }),
   listarExcepciones: (estado) => pedir<Excepcion[]>('GET', `/api/excepciones?estado=${estado}`),
   solicitarExcepcion: (datos) => {
     const f = new FormData();
@@ -92,4 +114,20 @@ export const apiReal: Api = {
   },
   aprobarExcepcion: (id) => pedir<void>('POST', `/api/excepciones/${id}/aprobar`),
   rechazarExcepcion: (id, motivo) => pedir<void>('POST', `/api/excepciones/${id}/rechazar`, { motivo }),
+  crearPerfil: (datos) => pedir<PerfilDetalle>('POST', '/api/perfiles', datos),
+  cambiarEstadoPerfil: (id, activo, motivo, marca) =>
+    pedir<PerfilDetalle>('POST', `/api/perfiles/${id}/estado`, { activo, motivo, marca }),
+  listarDepartamentos: () => pedir<Departamento[]>('GET', '/api/departamentos'),
+  crearDepartamento: (nombre) => pedir<Departamento>('POST', '/api/departamentos', { nombre }),
+  renombrarDepartamento: (id, nombre) => pedir<void>('POST', `/api/departamentos/${id}/nombre`, { nombre }),
+  cambiarEstadoDepartamento: (id, activo, motivo) =>
+    pedir<void>('POST', `/api/departamentos/${id}/estado`, { activo, motivo }),
+  listarCampanas: () => pedir<CampanaResumen[]>('GET', '/api/recertificaciones'),
+  obtenerCampana: (id) => pedir<CampanaDetalle>('GET', `/api/recertificaciones/${id}`),
+  abrirCampana: (idDepartamento) => pedir<CampanaDetalle>('POST', '/api/recertificaciones', { idDepartamento }),
+  decidirAcceso: (idCampana, idItem, decision, motivo) =>
+    pedir<void>('POST', `/api/recertificaciones/${idCampana}/accesos/${idItem}`, { decision, motivo }),
+  cerrarCampana: (id) => pedir<void>('POST', `/api/recertificaciones/${id}/cerrar`),
+  consultarBitacora: (f) => pedir<PaginaBitacora>('GET', `/api/bitacora?${consultaBitacora(f)}`),
+  urlAdjunto: (id) => `/api/bitacora/adjuntos/${id}`,
 };
